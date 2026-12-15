@@ -1,6 +1,7 @@
 import "server-only";
+import { isDeepStrictEqual } from "node:util";
 import { clerkClient } from "@clerk/nextjs/server";
-import { and, db, eq, isNull, lte, or } from "db";
+import { and, db, eq, exists, isNull, lte, or } from "db";
 import { mlhLinks, userCommonData, userHackerData } from "db/schema";
 import { env } from "@/env";
 import { NOT_LOCAL_SCHOOL } from "@/lib/constants";
@@ -144,49 +145,64 @@ export async function applyStatus(
 	participation: { id: string; status: string },
 	readAt: Date,
 ): Promise<void> {
-	await db.transaction(async (tx) => {
-		const link = await tx.query.mlhLinks.findFirst({
-			where: eq(mlhLinks.clerkID, clerkID),
-		});
-		const user = await tx.query.userCommonData.findFirst({
-			columns: { checkinTimestamp: true },
-			where: eq(userCommonData.clerkID, clerkID),
-		});
-		if (!link || !user || isStale(link.lastSyncedAt, readAt)) return;
+	const link = await getMlhLink(clerkID);
+	const user = await db.query.userCommonData.findFirst({
+		columns: { checkinTimestamp: true },
+		where: eq(userCommonData.clerkID, clerkID),
+	});
+	if (!link || !user || isStale(link.lastSyncedAt, readAt)) return;
+	if (
+		link.participationID === participation.id &&
+		link.participationStatus === participation.status
+	)
+		return;
 
-		const updated = await tx
-			.update(mlhLinks)
-			.set({
-				participationID: participation.id,
-				participationStatus: participation.status,
-			})
+	const effects = statusEffects(
+		link.participationStatus,
+		participation.status,
+		user.checkinTimestamp !== null,
+	);
+	const changes: Partial<typeof userCommonData.$inferInsert> = {};
+	if (effects.clearRsvp) changes.isRSVPed = false;
+	if (effects.setCheckin) changes.checkinTimestamp = new Date();
+	if (effects.clearCheckin) changes.checkinTimestamp = null;
+
+	// Both updates apply only if the link is still the one read above.
+	const unchanged = and(
+		eq(mlhLinks.clerkID, clerkID),
+		or(isNull(mlhLinks.lastSyncedAt), lte(mlhLinks.lastSyncedAt, readAt)),
+		link.participationStatus === null
+			? isNull(mlhLinks.participationStatus)
+			: eq(mlhLinks.participationStatus, link.participationStatus),
+	);
+	const updateLink = db
+		.update(mlhLinks)
+		.set({
+			participationID: participation.id,
+			participationStatus: participation.status,
+		})
+		.where(unchanged);
+	if (!Object.keys(changes).length) {
+		await updateLink;
+		return;
+	}
+	await db.batch([
+		db
+			.update(userCommonData)
+			.set(changes)
 			.where(
 				and(
-					eq(mlhLinks.clerkID, clerkID),
-					or(
-						isNull(mlhLinks.lastSyncedAt),
-						lte(mlhLinks.lastSyncedAt, readAt),
+					eq(userCommonData.clerkID, clerkID),
+					exists(
+						db
+							.select({ clerkID: mlhLinks.clerkID })
+							.from(mlhLinks)
+							.where(unchanged),
 					),
 				),
-			)
-			.returning({ clerkID: mlhLinks.clerkID });
-		if (!updated.length) return;
-
-		const effects = statusEffects(
-			link.participationStatus,
-			participation.status,
-			user.checkinTimestamp !== null,
-		);
-		const changes: Partial<typeof userCommonData.$inferInsert> = {};
-		if (effects.clearRsvp) changes.isRSVPed = false;
-		if (effects.setCheckin) changes.checkinTimestamp = new Date();
-		if (effects.clearCheckin) changes.checkinTimestamp = null;
-		if (Object.keys(changes).length)
-			await tx
-				.update(userCommonData)
-				.set(changes)
-				.where(eq(userCommonData.clerkID, clerkID));
-	});
+			),
+		updateLink,
+	]);
 }
 
 async function syncProfile(
@@ -196,70 +212,94 @@ async function syncProfile(
 	mode: SyncMode,
 ) {
 	const mlh = readMlh(me);
-	const result = await db.transaction(async (tx) => {
-		const user = await tx.query.userCommonData.findFirst({
-			where: eq(userCommonData.clerkID, clerkID),
-			with: { hackerData: true },
-		});
-		const link = await tx.query.mlhLinks.findFirst({
-			where: eq(mlhLinks.clerkID, clerkID),
-		});
-		if (!user || !link) return null;
-
-		const hackkit: Values = {
-			firstName: user.firstName,
-			lastName: user.lastName,
-			pronouns: user.pronouns,
-			countryOfResidence: user.countryOfResidence,
-			gender: normalizeGender(user.gender),
-			race: user.race,
-			shirtSize: user.shirtSize,
-			university: user.hackerData?.university ?? null,
-			major: user.hackerData?.major ?? null,
-		};
-		const changes = reconcile(
-			hackkit,
-			mlh,
-			(link.profileSnapshot as Snapshot | null) ??
-				initialSnapshot(mode, hackkit, mlh),
-		);
-
-		// reconcile() only pulls values that HackKit can store.
-		const { university, major, ...common } = changes.pull as Partial<
-			Record<keyof Values, string>
-		>;
-		if (Object.keys(common).length)
-			await tx
-				.update(userCommonData)
-				.set(common)
-				.where(eq(userCommonData.clerkID, clerkID));
-		if (university || major)
-			await tx
-				.update(userHackerData)
-				.set({
-					...(major ? { major } : {}),
-					...(university
-						? { university, schoolID: NOT_LOCAL_SCHOOL }
-						: {}),
-				})
-				.where(eq(userHackerData.clerkID, clerkID));
-		await tx
-			.update(mlhLinks)
-			.set({ profileSnapshot: changes.snapshot })
-			.where(eq(mlhLinks.clerkID, clerkID));
-		return changes;
+	const user = await db.query.userCommonData.findFirst({
+		where: eq(userCommonData.clerkID, clerkID),
+		with: { hackerData: true },
 	});
-	if (!result || !Object.keys(result.push).length) return;
+	const link = await getMlhLink(clerkID);
+	if (!user || !link) return;
 
-	const updated = await updateMe(auth, me.id, buildMlhPatch(result.push, me));
+	const hackkit: Values = {
+		firstName: user.firstName,
+		lastName: user.lastName,
+		pronouns: user.pronouns,
+		countryOfResidence: user.countryOfResidence,
+		gender: normalizeGender(user.gender),
+		race: user.race,
+		shirtSize: user.shirtSize,
+		university: user.hackerData?.university ?? null,
+		major: user.hackerData?.major ?? null,
+	};
+	const { pull, push, snapshot } = reconcile(
+		hackkit,
+		mlh,
+		(link.profileSnapshot as Snapshot | null) ??
+			initialSnapshot(mode, hackkit, mlh),
+	);
+
+	// reconcile() only pulls values that HackKit can store. Each update also
+	// checks the old value, so an edit saved since the read isn't overwritten.
+	// The snapshot then shows it as a HackKit change, and the next sync sends it.
+	const { university, major, ...common } = pull as Partial<
+		Record<keyof Values, string>
+	>;
+	const updates = [];
+	for (const [field, value] of Object.entries(common)) {
+		const key = field as keyof typeof common;
+		updates.push(
+			db
+				.update(userCommonData)
+				.set({ [key]: value })
+				.where(
+					and(
+						eq(userCommonData.clerkID, clerkID),
+						eq(userCommonData[key], user[key]),
+					),
+				),
+		);
+	}
+	if (university && user.hackerData)
+		updates.push(
+			db
+				.update(userHackerData)
+				.set({ university, schoolID: NOT_LOCAL_SCHOOL })
+				.where(
+					and(
+						eq(userHackerData.clerkID, clerkID),
+						eq(
+							userHackerData.university,
+							user.hackerData.university,
+						),
+					),
+				),
+		);
+	if (major && user.hackerData)
+		updates.push(
+			db
+				.update(userHackerData)
+				.set({ major })
+				.where(
+					and(
+						eq(userHackerData.clerkID, clerkID),
+						eq(userHackerData.major, user.hackerData.major),
+					),
+				),
+		);
+	if (!isDeepStrictEqual(snapshot, link.profileSnapshot))
+		await db.batch([
+			db
+				.update(mlhLinks)
+				.set({ profileSnapshot: snapshot })
+				.where(eq(mlhLinks.clerkID, clerkID)),
+			...updates,
+		]);
+	if (!Object.keys(push).length) return;
+
+	const updated = await updateMe(auth, me.id, buildMlhPatch(push, me));
 	await db
 		.update(mlhLinks)
 		.set({
-			profileSnapshot: afterPush(
-				result.snapshot,
-				result.push,
-				readMlh(updated),
-			),
+			profileSnapshot: afterPush(snapshot, push, readMlh(updated)),
 		})
 		.where(eq(mlhLinks.clerkID, clerkID));
 }

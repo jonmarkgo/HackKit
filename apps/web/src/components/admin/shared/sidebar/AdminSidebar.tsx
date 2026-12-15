@@ -18,19 +18,26 @@ import {
 import c from "config";
 import { UserWithRole } from "db/types";
 import { userHasPermission } from "@/lib/utils/server/admin";
-import { adminSidebarData as data } from "@/lib/constants/admin";
+import {
+	adminSidebarData as data,
+	MLH_ADMIN_PATH,
+} from "@/lib/constants/admin";
 
 export function AdminSidebar({
 	user,
+	mlhEnabled,
 	...props
 }: React.ComponentProps<typeof Sidebar> & {
 	user?: UserWithRole;
+	mlhEnabled: boolean;
 }) {
-	const mainItems = data.navMain.filter((item) =>
-		item.permission && user
-			? userHasPermission(user, item.permission)
-			: !item.permission || !user,
-	);
+	const mainItems = data.navMain
+		.filter((item) => mlhEnabled || item.url !== MLH_ADMIN_PATH)
+		.filter((item) =>
+			item.permission && user
+				? userHasPermission(user, item.permission)
+				: !item.permission || !user,
+		);
 	const secondaryItems = data.navSecondary.filter((item) =>
 		item.permission && user
 			? userHasPermission(user, item.permission)
