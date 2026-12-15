@@ -30,6 +30,18 @@ export async function redisGet<TData>(key: string): Promise<TData | null> {
 	return redis.get<TData>(includeEnvPrefix(key));
 }
 
+/** True for the one caller that gets the lock, until it expires. */
+export async function redisAcquireLock(
+	key: string,
+	seconds: number,
+): Promise<boolean> {
+	const result = await redis.set(includeEnvPrefix(key), "1", {
+		nx: true,
+		ex: seconds,
+	});
+	return result === "OK";
+}
+
 export async function redisMGet<TData>(...keys: string[]): Promise<TData[]> {
 	return redis.mget<TData[]>(keys.map(includeEnvPrefix));
 }

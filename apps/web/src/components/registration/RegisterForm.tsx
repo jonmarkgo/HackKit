@@ -40,7 +40,7 @@ import {
 } from "@/components/shadcn/ui/popover";
 import { Check, ChevronsUpDown } from "lucide-react";
 import { cn } from "@/lib/utils/client/cn";
-import { useEffect, useCallback, useState } from "react";
+import { useEffect, useCallback, useRef, useState } from "react";
 import { Textarea } from "@/components/shadcn/ui/textarea";
 import { useAuth } from "@clerk/nextjs";
 import { useRouter } from "next/navigation";
@@ -82,18 +82,22 @@ import {
 	decodeBase64AsFile,
 } from "@/lib/utils/shared/files";
 import { useDebouncedCallback } from "use-debounce";
+import { mergeDraft, type Prefill } from "@/lib/mlh/mapping";
 
 export default function RegisterForm({
 	defaultEmail,
+	mlhPrefill,
 }: {
 	defaultEmail: string;
+	mlhPrefill?: Prefill;
 }) {
 	const { isLoaded: isAuthLoaded } = useAuth();
 	const [isLoading, setIsLoading] = useState(false);
 	const [uploadedFile, setUploadedFile] = useState<File | null>(null);
 	const router = useRouter();
 
-	const form = useForm<z.infer<typeof hackerRegistrationFormValidator>>({
+	type FormValues = z.infer<typeof hackerRegistrationFormValidator>;
+	const form = useForm<FormValues>({
 		resolver: zodResolver(hackerRegistrationFormValidator),
 		defaultValues: {
 			hackathonsAttended: 0,
@@ -125,10 +129,16 @@ export default function RegisterForm({
 			phoneNumber: "",
 			countryOfResidence: "",
 			softwareExperience: "" as SoftwareExperienceOptionsType,
-			email: defaultEmail,
 			skills: [],
+			// Every value is from the form's own option lists.
+			...(mlhPrefill as Partial<FormValues>),
+			email: defaultEmail || mlhPrefill?.email || "",
 		},
 	});
+
+	// What the fields were filled with, so an edit can be told from a prefill.
+	// Saved with the draft, for when MLH is down the next time it's opened.
+	const filledFrom = useRef(mlhPrefill);
 
 	// logic to grab info from local storage
 	useEffect(() => {
@@ -139,6 +149,8 @@ export default function RegisterForm({
 		if (hackerFormData) {
 			try {
 				const parsed = JSON.parse(hackerFormData);
+				const oldPrefill: Prefill | undefined = parsed.mlhPrefill;
+				filledFrom.current ??= oldPrefill;
 				const res =
 					hackerRegistrationValidatorLocalStorage.safeParse(parsed);
 				if (res.success) {
@@ -157,8 +169,7 @@ export default function RegisterForm({
 						...remainingData
 					} = res.data;
 					setSkills(res.data.skills as Tag[]);
-					form.reset({
-						...form.formState.defaultValues,
+					const draft = {
 						ethnicity: ethnicity as EthnicityOptionsType,
 						race: race as RaceOptionsType,
 						gender: gender as GenderOptionsType,
@@ -173,7 +184,14 @@ export default function RegisterForm({
 						dietRestrictions:
 							dietRestrictions as (typeof c.registration.dietaryRestrictionOptions)[number][],
 						...remainingData,
-					});
+					};
+					form.reset(
+						mergeDraft(
+							form.formState.defaultValues as FormValues,
+							draft as Partial<FormValues>,
+							mlhPrefill && oldPrefill,
+						),
+					);
 				} else {
 					console.log(
 						"Error schema parsing hacker registration data: ",
@@ -224,6 +242,7 @@ export default function RegisterForm({
 				HACKER_REGISTRATION_STORAGE_KEY,
 				JSON.stringify({
 					...form.getValues(),
+					mlhPrefill: filledFrom.current,
 				}),
 			);
 		},
@@ -318,7 +337,11 @@ export default function RegisterForm({
 
 			resume = uploadedFileUrl;
 		}
-		runRegisterUser({ ...data, resume });
+		runRegisterUser({
+			...data,
+			resume,
+			mlhPrefill: filledFrom.current,
+		});
 	}
 
 	const onDrop = useCallback(

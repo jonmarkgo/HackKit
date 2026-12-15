@@ -12,6 +12,8 @@ import {
 } from "@/components/dash/overview/ServerBubbles";
 import { getUser } from "db/functions";
 import { getCurrentUser } from "@/lib/utils/server/user";
+import { Suspense } from "react";
+import MlhStatus from "@/components/mlh/MlhStatus";
 
 export default async function Page() {
 	const user = await getCurrentUser();
@@ -29,6 +31,9 @@ export default async function Page() {
 					{user.firstName}
 				</h1>
 			</div>
+			<Suspense fallback={null}>
+				<MlhStatus clerkID={user.clerkID} />
+			</Suspense>
 			<div className="rows-[] grid w-full grid-cols-1 gap-2 px-2 pt-10 sm:grid-cols-2 md:grid-cols-2 lg:grid-cols-4">
 				<QuickQR qrPayload={qrPayload} />
 				<TitleBubble />

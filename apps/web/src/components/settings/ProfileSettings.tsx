@@ -15,6 +15,7 @@ import { useForm } from "react-hook-form";
 import { profileSettingsSchema } from "@/validators/settings";
 import z from "zod";
 import { zodResolver } from "@hookform/resolvers/zod";
+import { changedValues } from "@/lib/mlh/mapping";
 import {
 	Form,
 	FormControl,
@@ -81,10 +82,7 @@ export default function ProfileSettings({
 			toast.error("Please change something before updating");
 			return;
 		}
-		runModifyProfileData({
-			...data,
-			skills: data.skills.map((skill) => skill),
-		});
+		runModifyProfileData(changedValues(data, form.formState.defaultValues));
 	}
 
 	const isProfileSettingsLoading = actionStatus === "executing";

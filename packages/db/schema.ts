@@ -304,3 +304,17 @@ export const discordVerification = sqliteTable("discord_verification", {
 		.default("pending"),
 	guild: text("guild", { length: 100 }).notNull(),
 });
+
+export const mlhLinks = sqliteTable("mlh_links", {
+	clerkID: text("clerk_id", { length: 255 })
+		.primaryKey()
+		.references(() => userCommonData.clerkID, { onDelete: "cascade" }),
+	mlhUserID: text("mlh_user_id", { length: 36 }).notNull().unique(),
+	participationID: text("participation_id", { length: 36 }),
+	participationStatus: text("participation_status", { length: 20 }),
+	profileSnapshot: text("profile_snapshot", { mode: "json" }).$type<
+		Record<string, { hackkit: string | null; mlh: string | null }>
+	>(),
+	lastSyncedAt: integer("last_synced_at", { mode: "timestamp_ms" }),
+	lastError: text("last_error"),
+});

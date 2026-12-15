@@ -1,11 +1,11 @@
 "use server";
 import { authenticatedAction } from "@/lib/safe-action";
-import { db, sql } from "db";
+import { db, eq, sql } from "db";
 import { del } from "@/lib/utils/server/file-upload";
 import z from "zod";
 import { returnValidationErrors } from "next-safe-action";
 import { hackerRegistrationFormValidator } from "@/validators/shared/registration";
-import { userCommonData, userHackerData } from "db/schema";
+import { mlhLinks, userCommonData, userHackerData } from "db/schema";
 import { currentUser } from "@clerk/nextjs/server";
 import c, { defaultRoleId } from "config";
 import { DatabaseError } from "db/types";
@@ -13,8 +13,27 @@ import {
 	UNIQUE_KEY_CONSTRAINT_VIOLATION_CODE,
 	UNIQUE_KEY_MAPPER_DEFAULT_KEY,
 } from "@/lib/constants";
+import { SYNC_FIELDS, type SyncField } from "@/lib/mlh/mapping";
+import {
+	getMlhAccountID,
+	MLH_ALREADY_LINKED,
+	mlhEnabled,
+	syncUser,
+} from "@/lib/mlh/service";
 
-const registerUserSchema = hackerRegistrationFormValidator;
+const registerUserSchema = hackerRegistrationFormValidator.extend({
+	// Extra prefill fields are dropped here. Only synced ones matter.
+	mlhPrefill: z
+		.object(
+			Object.fromEntries(
+				SYNC_FIELDS.map((field) => [
+					field,
+					z.string().max(255).optional(),
+				]),
+			) as Record<SyncField, z.ZodOptional<z.ZodString>>,
+		)
+		.optional(),
+});
 
 export const registerHacker = authenticatedAction
 	.schema(registerUserSchema)
@@ -36,6 +55,7 @@ export const registerHacker = authenticatedAction
 			hasAcceptedMLHCoC,
 			hasSharedDataWithMLH,
 			isEmailable,
+			mlhPrefill,
 			...userData
 		} = parsedInput;
 
@@ -45,6 +65,25 @@ export const registerHacker = authenticatedAction
 				_errors: ["Unauthorized (No User ID)"],
 			});
 		}
+
+		let mlhUserID: string | null = null;
+		if (mlhEnabled()) {
+			mlhUserID = await getMlhAccountID(userId);
+			const taken =
+				mlhUserID &&
+				(await db.query.mlhLinks.findFirst({
+					where: eq(mlhLinks.mlhUserID, mlhUserID),
+				}));
+			if (!mlhUserID || taken) {
+				return {
+					success: false,
+					message: taken
+						? MLH_ALREADY_LINKED
+						: "Connect your MLH account before registering.",
+				};
+			}
+		}
+
 		const totalUserCount = await db
 			.select({ count: sql<number>`count(*)`.mapWith(Number) })
 			.from(userCommonData);
@@ -82,6 +121,11 @@ export const registerHacker = authenticatedAction
 					hasSharedDataWithMLH,
 					isEmailable,
 				});
+
+				if (mlhUserID)
+					await tx
+						.insert(mlhLinks)
+						.values({ clerkID: userId, mlhUserID });
 			});
 		} catch (e) {
 			// Catch duplicates because they will be based off of the error code 23505
@@ -109,6 +153,13 @@ export const registerHacker = authenticatedAction
 				throw e;
 			}
 		}
+
+		// Saved either way. If MLH is down, the next sync registers them.
+		await syncUser(userId, {
+			force: true,
+			explicitRegister: true,
+			prefill: mlhPrefill,
+		});
 
 		return {
 			success: true,

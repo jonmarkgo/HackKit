@@ -6,6 +6,7 @@ import {
 	ShieldCheck,
 	ToggleLeft,
 	ScanLine,
+	RefreshCw,
 	Book,
 	MessageCircleQuestion,
 } from "lucide-react";
@@ -35,6 +36,8 @@ export type AdminSidebarData = {
 };
 
 export type BreadcrumbLabels = Record<string, string>;
+
+export const MLH_ADMIN_PATH = "/admin/mlh";
 
 export const adminSidebarData: AdminSidebarData = {
 	navMain: [
@@ -75,6 +78,12 @@ export const adminSidebarData: AdminSidebarData = {
 			icon: ScanLine,
 			permission: [PermissionType.CHECK_IN, PermissionType.CREATE_SCANS],
 		},
+		{
+			title: "MLH",
+			url: MLH_ADMIN_PATH,
+			icon: RefreshCw,
+			permission: PermissionType.MANAGE_REGISTRATION,
+		},
 	],
 	navSecondary: [
 		{
@@ -101,6 +110,7 @@ export const BreadcrumbLabels: BreadcrumbLabels = {
 	toggles: "Toggles",
 	dashboard: "Dashboard",
 	landing: "Landing",
+	mlh: "MLH",
 	registration: "Registration",
 	users: "Users",
 };

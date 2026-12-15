@@ -18,6 +18,9 @@ export const env = createEnv({
 		TURSO_DATABASE_URL: z.string(),
 		UPSTASH_REDIS_REST_TOKEN: z.string(),
 		UPSTASH_REDIS_REST_URL: z.string(),
+		// MLH sync is on only when this is set. See docs/mlh-oauth-setup.md
+		MLH_EVENT_ID: z.string().uuid().optional(),
+		MLH_API_URL: z.string().url().default("https://api.mlh.com"),
 	},
 	client: {
 		NEXT_PUBLIC_CLERK_PUBLISHABLE_KEY: z.string(),

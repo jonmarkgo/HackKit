@@ -3,6 +3,7 @@ import React, { Suspense } from "react";
 import ClientToast from "@/components/shared/ClientToast";
 import { isUserAdmin } from "../../lib/utils/server/admin";
 import { getCurrentUser } from "@/lib/utils/server/user";
+import { mlhEnabled } from "@/lib/mlh/service";
 import { AdminSidebar } from "@/components/admin/shared/sidebar/AdminSidebar";
 import { Separator } from "@/components/shadcn/ui/separator";
 import {
@@ -33,7 +34,7 @@ export default async function AdminLayout({ children }: AdminLayoutProps) {
 		<>
 			<ClientToast duration={2500} position="top-right" />
 			<SidebarProvider>
-				<AdminSidebar user={user} />
+				<AdminSidebar user={user} mlhEnabled={mlhEnabled()} />
 				<SidebarInset>
 					<header className="flex h-16 shrink-0 items-center gap-2">
 						<div className="flex items-center gap-2 px-4">

@@ -8,6 +8,9 @@ import { redisMGet } from "@/lib/utils/server/redis";
 import { parseRedisBoolean } from "@/lib/utils/server/redis";
 import { Button } from "@/components/shadcn/ui/button";
 import { getUser } from "db/functions";
+import ClientToast from "@/components/shared/ClientToast";
+import { ConnectMlhCard } from "@/components/mlh/ConnectMlh";
+import { getMlhAccountID, loadPrefill, mlhEnabled } from "@/lib/mlh/service";
 
 export default async function Page() {
 	const { userId } = await auth();
@@ -24,6 +27,12 @@ export default async function Page() {
 	);
 
 	if (parseRedisBoolean(defaultRegistrationEnabled, true) === true) {
+		const mlh = !mlhEnabled()
+			? null
+			: (await getMlhAccountID(userId))
+				? await loadPrefill(userId)
+				: ({ state: "reconnect" } as const);
+
 		return (
 			<>
 				<Navbar />
@@ -44,11 +53,23 @@ export default async function Page() {
 							</Link>
 							!
 						</p>
-						<RegisterForm
-							defaultEmail={
-								user.emailAddresses[0]?.emailAddress || ""
-							}
-						/>
+						{mlh?.state === "reconnect" ? (
+							<>
+								<ClientToast />
+								<ConnectMlhCard redirectPath="/register" />
+							</>
+						) : (
+							<RegisterForm
+								defaultEmail={
+									user.emailAddresses[0]?.emailAddress || ""
+								}
+								mlhPrefill={
+									mlh?.state === "ok"
+										? mlh.prefill
+										: undefined
+								}
+							/>
+						)}
 					</div>
 				</main>
 			</>

@@ -54,6 +54,7 @@ import { Loader2 } from "lucide-react";
 import { HackerData, User } from "db/types";
 import { registrationSettingsFormValidator } from "@/validators/settings";
 import { NOT_LOCAL_SCHOOL } from "@/lib/constants";
+import { changedValues, normalizeGender } from "@/lib/mlh/mapping";
 
 interface RegistrationFormSettingsProps {
 	user: User;
@@ -73,7 +74,7 @@ export default function RegisterFormSettings({
 			accommodationNote: user.accommodationNote || "",
 			age: user.age,
 			ethnicity: user.ethnicity as any,
-			gender: user.gender as any,
+			gender: normalizeGender(user.gender) as any,
 			major: originalData.major,
 			github: originalData.GitHub ?? "",
 			heardAboutEvent: originalData.heardFrom as any,
@@ -168,7 +169,7 @@ export default function RegisterFormSettings({
 		if (hasDataChanged) {
 			console.log("running modify registration data...");
 			runModifyRegistrationData({
-				...data,
+				...changedValues(data, form.formState.defaultValues),
 				uploadedFile: newResumeLink,
 			});
 		}
@@ -267,21 +268,16 @@ export default function RegisterFormSettings({
 											</FormControl>
 											<SelectContent>
 												<SelectGroup>
-													<SelectItem value="MALE">
-														Male
-													</SelectItem>
-													<SelectItem value="FEMALE">
-														Female
-													</SelectItem>
-													<SelectItem value="NON-BINARY">
-														Non-binary
-													</SelectItem>
-													<SelectItem value="OTHER">
-														Other
-													</SelectItem>
-													<SelectItem value="PREFERNOTSAY">
-														Prefer not to say
-													</SelectItem>
+													{c.registration.genderOptions.map(
+														(option) => (
+															<SelectItem
+																value={option}
+																key={option}
+															>
+																{option}
+															</SelectItem>
+														),
+													)}
 												</SelectGroup>
 											</SelectContent>
 										</Select>
@@ -675,24 +671,16 @@ export default function RegisterFormSettings({
 											</FormControl>
 											<SelectContent>
 												<SelectGroup>
-													<SelectItem value="Freshman">
-														Freshman
-													</SelectItem>
-													<SelectItem value="Sophomore">
-														Sophomore
-													</SelectItem>
-													<SelectItem value="Junior">
-														Junior
-													</SelectItem>
-													<SelectItem value="Senior">
-														Senior
-													</SelectItem>
-													<SelectItem value="Recent Grad">
-														Recent Grad
-													</SelectItem>
-													<SelectItem value="Other">
-														Other
-													</SelectItem>
+													{c.registration.levelsOfStudy.map(
+														(option) => (
+															<SelectItem
+																value={option}
+																key={option}
+															>
+																{option}
+															</SelectItem>
+														),
+													)}
 												</SelectGroup>
 											</SelectContent>
 										</Select>
@@ -804,24 +792,16 @@ export default function RegisterFormSettings({
 											</FormControl>
 											<SelectContent>
 												<SelectGroup>
-													<SelectItem value="Instagram">
-														Instagram
-													</SelectItem>
-													<SelectItem value="Class Presentation">
-														Class Presentation
-													</SelectItem>
-													<SelectItem value="Twitter">
-														Twitter
-													</SelectItem>
-													<SelectItem value="Event Site">
-														Event Site
-													</SelectItem>
-													<SelectItem value="Friend">
-														Friend
-													</SelectItem>
-													<SelectItem value="Other">
-														Other
-													</SelectItem>
+													{c.registration.heardFromOptions.map(
+														(option) => (
+															<SelectItem
+																value={option}
+																key={option}
+															>
+																{option}
+															</SelectItem>
+														),
+													)}
 												</SelectGroup>
 											</SelectContent>
 										</Select>
@@ -850,24 +830,16 @@ export default function RegisterFormSettings({
 											</FormControl>
 											<SelectContent>
 												<SelectGroup>
-													<SelectItem value="S">
-														S
-													</SelectItem>
-													<SelectItem value="M">
-														M
-													</SelectItem>
-													<SelectItem value="L">
-														L
-													</SelectItem>
-													<SelectItem value="XL">
-														XL
-													</SelectItem>
-													<SelectItem value="2XL">
-														2XL
-													</SelectItem>
-													<SelectItem value="3XL">
-														3XL
-													</SelectItem>
+													{c.registration.shirtSizeOptions.map(
+														(option) => (
+															<SelectItem
+																value={option}
+																key={option}
+															>
+																{option}
+															</SelectItem>
+														),
+													)}
 												</SelectGroup>
 											</SelectContent>
 										</Select>
