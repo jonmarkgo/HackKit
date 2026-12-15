@@ -83,7 +83,7 @@ checks that the person runs the event.
     MLH would refuse every registration.
 -   The event's series allows organizers to check people in. If the series has set
     check-in hours, MLH refuses check-ins outside them. HackKit saves those and
-    keeps trying while `/admin/mlh` is open.
+    tries again every 30 minutes while `/admin/mlh` is open.
 -   The syncing organizer runs this event on MLH and can use its organizer
     platform.
 

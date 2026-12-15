@@ -6,6 +6,7 @@ import { findParticipation, getMe, getRoster, MlhError } from "./api.ts";
 import {
 	buildMlhPatch,
 	buildPrefill,
+	changedValues,
 	mergeDraft,
 	normalizeGender,
 	readMlh,
@@ -138,6 +139,30 @@ test("a draft wins unless its field is empty", () => {
 	);
 });
 
+test("a draft's untouched prefill gives way to MLH's newer value", () => {
+	assert.deepEqual(
+		mergeDraft(
+			{ firstName: "Ada", lastName: "New", dietRestrictions: ["Vegan"] },
+			{
+				firstName: "Adda",
+				lastName: "Typed",
+				dietRestrictions: ["Halal"],
+			},
+			{ firstName: "Adda", lastName: "Old", dietRestrictions: ["Halal"] },
+		),
+		{ firstName: "Ada", lastName: "Typed", dietRestrictions: ["Vegan"] },
+	);
+});
+test("settings send only what changed", () => {
+	assert.deepEqual(
+		changedValues(
+			{ bio: "new", pronouns: "she", skills: ["a"], note: "" },
+			{ bio: "old", pronouns: "she", skills: ["a"], note: "x" },
+		),
+		{ bio: "new", note: "" },
+	);
+});
+
 const hk: Values = {
 	firstName: "Ada",
 	lastName: "Lovelace",
@@ -150,7 +175,7 @@ const hk: Values = {
 	major: "Computer Science",
 };
 const mlh: Values = { ...hk, gender: "Woman" };
-const base = initialSnapshot("existing", hk, mlh);
+const base = initialSnapshot(hk, mlh);
 
 test("MLH's change is pulled, even when both sides changed", () => {
 	const r = reconcile(
@@ -180,7 +205,7 @@ test("blank or unmappable MLH values never overwrite HackKit", () => {
 });
 test("an unmappable MLH value stays until the hacker edits that field", () => {
 	const xs = { ...mlh, shirtSize: "XS" };
-	const start = initialSnapshot("form", hk, xs);
+	const start = initialSnapshot(hk, xs, {});
 	assert.deepEqual(reconcile(hk, xs, start).push, {});
 	assert.deepEqual(reconcile({ ...hk, shirtSize: "L" }, xs, start).push, {
 		shirtSize: "L",
@@ -189,14 +214,20 @@ test("an unmappable MLH value stays until the hacker edits that field", () => {
 test("registering pushes only edited and blank fields", () => {
 	const m = { ...mlh, pronouns: null };
 	const h = { ...hk, firstName: "Edited" };
-	assert.deepEqual(reconcile(h, m, initialSnapshot("form", h, m)).push, {
+	assert.deepEqual(reconcile(h, m, initialSnapshot(h, m, hk)).push, {
 		firstName: "Edited",
 		pronouns: h.pronouns,
 	});
 });
+test("registering keeps what changed on MLH after the form was filled in", () => {
+	const m = { ...mlh, firstName: "Fixed" };
+	const r = reconcile(hk, m, initialSnapshot(hk, m, hk));
+	assert.deepEqual(r.push, {});
+	assert.deepEqual(r.pull, { firstName: "Fixed" });
+});
 test("connecting later fills blanks and leaves differences alone", () => {
 	const m = { ...mlh, firstName: "Different", pronouns: null };
-	const r = reconcile(hk, m, initialSnapshot("existing", hk, m));
+	const r = reconcile(hk, m, initialSnapshot(hk, m));
 	assert.deepEqual(r.pull, {});
 	assert.deepEqual(r.push, { pronouns: hk.pronouns });
 });

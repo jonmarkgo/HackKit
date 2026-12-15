@@ -20,8 +20,32 @@ import { clerkClient, type User as ClerkUser } from "@clerk/nextjs/server";
 import { PAYLOAD_TOO_LARGE_CODE } from "@/lib/constants";
 import { syncUser } from "@/lib/mlh/service";
 
+// Settings forms send only what changed. A form left open can hold old values,
+// and saving those would undo newer edits made on MLH.
+async function updateCommonData(
+	userId: string,
+	values: Partial<typeof userCommonData.$inferInsert>,
+) {
+	if (Object.values(values).some((value) => value !== undefined))
+		await db
+			.update(userCommonData)
+			.set(values)
+			.where(eq(userCommonData.clerkID, userId));
+}
+
+async function updateHackerData(
+	userId: string,
+	values: Partial<typeof userHackerData.$inferInsert>,
+) {
+	if (Object.values(values).some((value) => value !== undefined))
+		await db
+			.update(userHackerData)
+			.set(values)
+			.where(eq(userHackerData.clerkID, userId));
+}
+
 export const modifyRegistrationData = authenticatedAction
-	.schema(registrationSettingsFormValidator)
+	.schema(registrationSettingsFormValidator.partial())
 	.action(
 		async ({
 			parsedInput: {
@@ -51,37 +75,31 @@ export const modifyRegistrationData = authenticatedAction
 		}) => {
 			await Promise.all([
 				// attempts to update both tables with Promise.all
-				db
-					.update(userCommonData)
-					.set({
-						age,
-						gender,
-						race,
-						ethnicity,
-						shirtSize,
-						dietRestrictions: dietaryRestrictions,
-						accommodationNote,
-						phoneNumber,
-						countryOfResidence,
-					})
-					.where(eq(userCommonData.clerkID, userId)),
-				db
-					.update(userHackerData)
-					.set({
-						isEmailable,
-						university,
-						major,
-						levelOfStudy,
-						schoolID,
-						hackathonsAttended,
-						softwareExperience: softwareBuildingExperience,
-						heardFrom: heardAboutEvent,
-						GitHub: github,
-						LinkedIn: linkedin,
-						PersonalWebsite: personalWebsite,
-						resume: uploadedFile,
-					})
-					.where(eq(userHackerData.clerkID, userId)),
+				updateCommonData(userId, {
+					age,
+					gender,
+					race,
+					ethnicity,
+					shirtSize,
+					dietRestrictions: dietaryRestrictions,
+					accommodationNote,
+					phoneNumber,
+					countryOfResidence,
+				}),
+				updateHackerData(userId, {
+					isEmailable,
+					university,
+					major,
+					levelOfStudy,
+					schoolID,
+					hackathonsAttended,
+					softwareExperience: softwareBuildingExperience,
+					heardFrom: heardAboutEvent,
+					GitHub: github,
+					LinkedIn: linkedin,
+					PersonalWebsite: personalWebsite,
+					resume: uploadedFile,
+				}),
 			]);
 			await syncUser(userId, { force: true });
 			return {
@@ -123,15 +141,12 @@ export const deleteResume = authenticatedAction
 	});
 
 export const modifyProfileData = authenticatedAction
-	.schema(profileSettingsSchema)
+	.schema(profileSettingsSchema.partial())
 	.action(async ({ parsedInput, ctx: { userId } }) => {
-		await db
-			.update(userCommonData)
-			.set({
-				...parsedInput,
-				skills: parsedInput.skills.map((v) => v.toLowerCase()),
-			})
-			.where(eq(userCommonData.clerkID, userId));
+		await updateCommonData(userId, {
+			...parsedInput,
+			skills: parsedInput.skills?.map((v) => v.toLowerCase()),
+		});
 		await syncUser(userId, { force: true });
 		return {
 			success: true,
@@ -139,7 +154,7 @@ export const modifyProfileData = authenticatedAction
 	});
 
 export const modifyAccountSettings = authenticatedAction
-	.schema(modifyAccountSettingsSchema)
+	.schema(modifyAccountSettingsSchema.partial())
 	.action(
 		async ({
 			parsedInput: {
@@ -151,15 +166,12 @@ export const modifyAccountSettings = authenticatedAction
 			ctx: { userId },
 		}) => {
 			try {
-				await db
-					.update(userCommonData)
-					.set({
-						firstName,
-						lastName,
-						hackerTag,
-						isSearchable: hasSearchableProfile,
-					})
-					.where(eq(userCommonData.clerkID, userId));
+				await updateCommonData(userId, {
+					firstName,
+					lastName,
+					hackerTag,
+					isSearchable: hasSearchableProfile,
+				});
 			} catch (err) {
 				console.log("modifyAccountSettings error is", err);
 				if (

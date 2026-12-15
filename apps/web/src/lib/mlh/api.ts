@@ -27,6 +27,9 @@ export class MlhError extends Error {
 	}
 }
 
+/** Starts every message about a call MLH turned down, including rate limits. */
+export const MLH_REFUSED = "MLH refused: ";
+
 const PAGE_SIZE = 250; // MLH's maximum
 const ME = "expand[]=education&expand[]=social_profiles";
 
@@ -67,11 +70,13 @@ async function request<T>(
 	}
 	if (!response.ok) {
 		const message = (data as { message?: unknown } | undefined)?.message;
+		const kind = kindOf(response.status);
 		throw new MlhError(
-			kindOf(response.status),
-			typeof message === "string"
-				? message
-				: `MLH returned ${response.status}`,
+			kind,
+			(kind === "refused" || kind === "rate_limited" ? MLH_REFUSED : "") +
+				(typeof message === "string"
+					? message
+					: `MLH returned ${response.status}`),
 		);
 	}
 	if (data === undefined)

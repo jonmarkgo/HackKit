@@ -50,7 +50,6 @@ export type SyncResult =
 	| "throttled"
 	| "synced"
 	| "pending";
-type SyncMode = "form" | "existing";
 
 export function mlhEnabled(): boolean {
 	return Boolean(env.MLH_EVENT_ID);
@@ -209,7 +208,8 @@ async function syncProfile(
 	clerkID: string,
 	auth: Auth,
 	me: MlhUser,
-	mode: SyncMode,
+	readAt: Date,
+	prefill?: Partial<Values>,
 ) {
 	const mlh = readMlh(me);
 	const user = await db.query.userCommonData.findFirst({
@@ -217,7 +217,8 @@ async function syncProfile(
 		with: { hackerData: true },
 	});
 	const link = await getMlhLink(clerkID);
-	if (!user || !link) return;
+	// A newer sync has already handled this, and `me` may be out of date.
+	if (!user || !link || isStale(link.lastSyncedAt, readAt)) return;
 
 	const hackkit: Values = {
 		firstName: user.firstName,
@@ -234,7 +235,7 @@ async function syncProfile(
 		hackkit,
 		mlh,
 		(link.profileSnapshot as Snapshot | null) ??
-			initialSnapshot(mode, hackkit, mlh),
+			initialSnapshot(hackkit, mlh, prefill),
 	);
 
 	// reconcile() only pulls values that HackKit can store. Each update also
@@ -334,7 +335,8 @@ export async function syncUser(
 		explicitRegister?: boolean;
 		/** False syncs only registration and check-in. */
 		profile?: boolean;
-		mode?: SyncMode;
+		/** What the registration form was filled with, to tell edits apart. */
+		prefill?: Partial<Values>;
 	} = {},
 ): Promise<SyncResult> {
 	const eventID = env.MLH_EVENT_ID;
@@ -355,7 +357,7 @@ async function runSync(
 		force = false,
 		explicitRegister = false,
 		profile = true,
-		mode = "existing",
+		prefill,
 	}: NonNullable<Parameters<typeof syncUser>[1]>,
 ): Promise<SyncResult> {
 	const registered = await db.query.userCommonData.findFirst({
@@ -374,7 +376,8 @@ async function runSync(
 		.where(
 			and(
 				eq(mlhLinks.clerkID, clerkID),
-				force
+				// Someone back from reconnecting shouldn't have to wait.
+				force || link.lastError === MLH_RECONNECT
 					? undefined
 					: or(
 							isNull(mlhLinks.lastSyncedAt),
@@ -410,7 +413,7 @@ async function runSync(
 		} catch (error) {
 			errors.push(error);
 		}
-		if (me) await syncProfile(clerkID, auth, me, mode);
+		if (me) await syncProfile(clerkID, auth, me, readAt, prefill);
 	} catch (error) {
 		errors.push(error);
 	}
@@ -467,7 +470,10 @@ export async function checkInOnMlh(
 
 		const organizer = await redisGet<string>(ORGANIZER_KEY);
 		if (!organizer)
-			throw new MlhError("refused", "No syncing organizer is connected");
+			throw new MlhError(
+				"unavailable",
+				"No syncing organizer is connected",
+			);
 		const { status } = await checkIn(
 			await getMlhAuth(organizer),
 			link.participationID,

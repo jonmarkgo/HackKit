@@ -54,7 +54,7 @@ import { Loader2 } from "lucide-react";
 import { HackerData, User } from "db/types";
 import { registrationSettingsFormValidator } from "@/validators/settings";
 import { NOT_LOCAL_SCHOOL } from "@/lib/constants";
-import { normalizeGender } from "@/lib/mlh/mapping";
+import { changedValues, normalizeGender } from "@/lib/mlh/mapping";
 
 interface RegistrationFormSettingsProps {
 	user: User;
@@ -169,7 +169,7 @@ export default function RegisterFormSettings({
 		if (hasDataChanged) {
 			console.log("running modify registration data...");
 			runModifyRegistrationData({
-				...data,
+				...changedValues(data, form.formState.defaultValues),
 				uploadedFile: newResumeLink,
 			});
 		}

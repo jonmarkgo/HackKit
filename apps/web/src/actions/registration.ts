@@ -13,6 +13,7 @@ import {
 	UNIQUE_KEY_CONSTRAINT_VIOLATION_CODE,
 	UNIQUE_KEY_MAPPER_DEFAULT_KEY,
 } from "@/lib/constants";
+import { SYNC_FIELDS, type SyncField } from "@/lib/mlh/mapping";
 import {
 	getMlhAccountID,
 	MLH_ALREADY_LINKED,
@@ -20,7 +21,19 @@ import {
 	syncUser,
 } from "@/lib/mlh/service";
 
-const registerUserSchema = hackerRegistrationFormValidator;
+const registerUserSchema = hackerRegistrationFormValidator.extend({
+	// Extra prefill fields are dropped here. Only synced ones matter.
+	mlhPrefill: z
+		.object(
+			Object.fromEntries(
+				SYNC_FIELDS.map((field) => [
+					field,
+					z.string().max(255).optional(),
+				]),
+			) as Record<SyncField, z.ZodOptional<z.ZodString>>,
+		)
+		.optional(),
+});
 
 export const registerHacker = authenticatedAction
 	.schema(registerUserSchema)
@@ -42,6 +55,7 @@ export const registerHacker = authenticatedAction
 			hasAcceptedMLHCoC,
 			hasSharedDataWithMLH,
 			isEmailable,
+			mlhPrefill,
 			...userData
 		} = parsedInput;
 
@@ -144,7 +158,7 @@ export const registerHacker = authenticatedAction
 		await syncUser(userId, {
 			force: true,
 			explicitRegister: true,
-			mode: "form",
+			prefill: mlhPrefill,
 		});
 
 		return {

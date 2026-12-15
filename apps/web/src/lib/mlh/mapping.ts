@@ -237,14 +237,31 @@ function readDiet(text: string | null | undefined): string[] | null {
 const isEmpty = (value: unknown) =>
 	!value && value !== false ? true : Array.isArray(value) && !value.length;
 
+/** The fields of `values` that differ from what the form opened with. */
+export function changedValues<T extends Record<string, unknown>>(
+	values: T,
+	opened: Record<string, unknown> = {},
+): Partial<T> {
+	return Object.fromEntries(
+		Object.entries(values).filter(
+			([key, value]) =>
+				JSON.stringify(value) !== JSON.stringify(opened[key]),
+		),
+	) as Partial<T>;
+}
+
+/** Leaves out what's blank, or still as `oldPrefill` had it. */
 export function mergeDraft<T extends Record<string, unknown>>(
 	defaults: T,
 	draft: Partial<T>,
+	oldPrefill?: Record<string, unknown>,
 ): T {
 	return {
 		...defaults,
 		...Object.fromEntries(
-			Object.entries(draft).filter(([, value]) => !isEmpty(value)),
+			Object.entries(changedValues(draft, oldPrefill)).filter(
+				([, value]) => !isEmpty(value),
+			),
 		),
 	};
 }

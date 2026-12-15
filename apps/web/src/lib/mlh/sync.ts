@@ -26,21 +26,25 @@ const isOut = (status: string | null) =>
 	status === "canceled" || status === "rejected";
 
 /**
- * "form": HackKit was filled in from MLH, so any difference is an edit.
- * "existing": both sides already had values, so differences are left alone.
+ * Where to start from on the first sync. `prefill` is what HackKit's form was
+ * filled with, so anything else in that field is an edit. Without a prefill,
+ * both sides already had values, and differences are left alone.
  */
 export function initialSnapshot(
-	mode: "form" | "existing",
 	hackkit: Values,
 	mlh: Values,
+	prefill: Partial<Values> = {},
 ): Snapshot {
 	return Object.fromEntries(
 		SYNC_FIELDS.map((field) => {
 			const m = mlh[field];
+			const filled = prefill[field];
 			// A blank on MLH looks like a HackKit edit, so it gets filled.
 			if (!m) return [field, { hackkit: null, mlh: null }];
-			const mapped = mode === "form" ? toHackkit(field, m) : null;
-			return [field, { hackkit: mapped ?? hackkit[field], mlh: m }];
+			if (!filled) return [field, { hackkit: hackkit[field], mlh: m }];
+			// null makes it look changed on MLH since the form was filled.
+			const unchanged = toHackkit(field, m) === filled;
+			return [field, { hackkit: filled, mlh: unchanged ? m : null }];
 		}),
 	) as Snapshot;
 }

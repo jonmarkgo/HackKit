@@ -3,10 +3,16 @@
 import { db } from "db";
 import { env } from "@/env";
 import { PermissionType } from "@/lib/constants/permission";
-import { getRoster, MlhError, type RosterRow } from "@/lib/mlh/api";
+import {
+	getRoster,
+	MLH_REFUSED,
+	MlhError,
+	type RosterRow,
+} from "@/lib/mlh/api";
 import {
 	applyStatus,
 	getMlhAuth,
+	MLH_RECONNECT,
 	ORGANIZER_KEY,
 	syncUser,
 } from "@/lib/mlh/service";
@@ -17,6 +23,9 @@ import { redisAcquireLock, redisGet, redisSet } from "@/lib/utils/server/redis";
 
 const RETRY_BATCH = 10;
 const RETRY_LOCK_SECONDS = 30;
+// Refused calls count toward MLH's daily limits.
+// ponytail: one fixed wait; back off further if hundreds are refused at once.
+const REFUSED_WAIT_MS = 30 * 60_000;
 
 export type MlhAdminState = {
 	organizer: { name: string; isMe: boolean } | null;
@@ -71,6 +80,13 @@ type Person = Awaited<ReturnType<typeof loadPeople>>[number];
 const isPending = ({ link, checkedIn }: Person) =>
 	!!link && (needsRegistration(link) || needsCheckIn(link, checkedIn));
 
+/** An outage is worth retrying right away. A refusal or dead token isn't. */
+const canRetry = ({ link }: Person) =>
+	!(
+		link?.lastError === MLH_RECONNECT ||
+		link?.lastError?.startsWith(MLH_REFUSED)
+	) || Date.now() - (link.lastSyncedAt?.getTime() ?? 0) > REFUSED_WAIT_MS;
+
 export const refreshMlh = mlhAdminAction.action(
 	async ({ ctx: { userId, eventID } }): Promise<MlhAdminState> => {
 		const organizerID = await redisGet<string>(ORGANIZER_KEY);
@@ -106,7 +122,7 @@ export const refreshMlh = mlhAdminAction.action(
 		if (await redisAcquireLock("mlh:retry", RETRY_LOCK_SECONDS)) {
 			people = await loadPeople();
 			const stuck = people
-				.filter(isPending)
+				.filter((person) => isPending(person) && canRetry(person))
 				.sort(
 					(a, b) =>
 						(a.link?.lastSyncedAt?.getTime() ?? 0) -

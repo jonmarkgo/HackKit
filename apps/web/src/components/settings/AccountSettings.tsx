@@ -13,6 +13,7 @@ import { modifyAccountSettingsSchema } from "@/validators/settings";
 import z from "zod";
 import { useForm } from "react-hook-form";
 import { zodResolver } from "@hookform/resolvers/zod";
+import { changedValues } from "@/lib/mlh/mapping";
 import {
 	Form,
 	FormControl,
@@ -78,7 +79,9 @@ export default function AccountSettings({
 			toast.error("Please change something before updating");
 			return;
 		}
-		runModifyAccountSettings(data);
+		runModifyAccountSettings(
+			changedValues(data, form.formState.defaultValues),
+		);
 	}
 
 	return (

@@ -40,7 +40,7 @@ import {
 } from "@/components/shadcn/ui/popover";
 import { Check, ChevronsUpDown } from "lucide-react";
 import { cn } from "@/lib/utils/client/cn";
-import { useEffect, useCallback, useState } from "react";
+import { useEffect, useCallback, useRef, useState } from "react";
 import { Textarea } from "@/components/shadcn/ui/textarea";
 import { useAuth } from "@clerk/nextjs";
 import { useRouter } from "next/navigation";
@@ -136,6 +136,10 @@ export default function RegisterForm({
 		},
 	});
 
+	// What the fields were filled with, so an edit can be told from a prefill.
+	// Saved with the draft, for when MLH is down the next time it's opened.
+	const filledFrom = useRef(mlhPrefill);
+
 	// logic to grab info from local storage
 	useEffect(() => {
 		const hackerFormData = localStorage.getItem(
@@ -145,6 +149,8 @@ export default function RegisterForm({
 		if (hackerFormData) {
 			try {
 				const parsed = JSON.parse(hackerFormData);
+				const oldPrefill: Prefill | undefined = parsed.mlhPrefill;
+				filledFrom.current ??= oldPrefill;
 				const res =
 					hackerRegistrationValidatorLocalStorage.safeParse(parsed);
 				if (res.success) {
@@ -183,6 +189,7 @@ export default function RegisterForm({
 						mergeDraft(
 							form.formState.defaultValues as FormValues,
 							draft as Partial<FormValues>,
+							mlhPrefill && oldPrefill,
 						),
 					);
 				} else {
@@ -235,6 +242,7 @@ export default function RegisterForm({
 				HACKER_REGISTRATION_STORAGE_KEY,
 				JSON.stringify({
 					...form.getValues(),
+					mlhPrefill: filledFrom.current,
 				}),
 			);
 		},
@@ -329,7 +337,11 @@ export default function RegisterForm({
 
 			resume = uploadedFileUrl;
 		}
-		runRegisterUser({ ...data, resume });
+		runRegisterUser({
+			...data,
+			resume,
+			mlhPrefill: filledFrom.current,
+		});
 	}
 
 	const onDrop = useCallback(
