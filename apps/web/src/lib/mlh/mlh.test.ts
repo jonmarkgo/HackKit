@@ -1,6 +1,7 @@
 // Run with `pnpm --filter web test`. Needs Node 22.18 or later.
 import assert from "node:assert/strict";
 import { test } from "node:test";
+import { schoolOptions } from "config/constants.ts";
 import {
 	buildMlhPatch,
 	buildPrefill,
@@ -10,7 +11,19 @@ import {
 	toHackkit,
 	toMlh,
 	type MlhUser,
+	type Values,
 } from "./mapping.ts";
+import {
+	afterPush,
+	decideRegistration,
+	initialSnapshot,
+	isMismatch,
+	isStale,
+	needsCheckIn,
+	needsRegistration,
+	reconcile,
+	statusEffects,
+} from "./sync.ts";
 
 const me: MlhUser = {
 	id: "4f6b1f0e-0000-4000-8000-000000000001",
@@ -122,4 +135,127 @@ test("a draft wins unless its field is empty", () => {
 		),
 		{ firstName: "Ada", age: 20, bio: "hi", dietRestrictions: ["Vegan"] },
 	);
+});
+
+const hk: Values = {
+	firstName: "Ada",
+	lastName: "Lovelace",
+	pronouns: "she/her",
+	countryOfResidence: "US",
+	gender: "Female",
+	race: "White",
+	shirtSize: "M",
+	university: "Other",
+	major: "Computer Science",
+};
+const mlh: Values = { ...hk, gender: "Woman" };
+const base = initialSnapshot("existing", hk, mlh);
+
+test("MLH's change is pulled, even when both sides changed", () => {
+	const r = reconcile(
+		{ ...hk, firstName: "Mine" },
+		{ ...mlh, firstName: "Theirs" },
+		base,
+	);
+	assert.deepEqual(r.pull, { firstName: "Theirs" });
+	assert.deepEqual(r.push, {});
+});
+test("a HackKit change is pushed, and retried until it succeeds", () => {
+	const changed = { ...hk, gender: "Other" };
+	const first = reconcile(changed, mlh, base);
+	assert.deepEqual(first.push, { gender: "Other" });
+	assert.deepEqual(reconcile(changed, mlh, first.snapshot).push, {
+		gender: "Other",
+	});
+	const mlhAfter = { ...mlh, gender: "Other" };
+	const done = afterPush(first.snapshot, first.push, mlhAfter);
+	assert.deepEqual(reconcile(changed, mlhAfter, done).push, {});
+});
+test("blank or unmappable MLH values never overwrite HackKit", () => {
+	for (const shirtSize of [null, "XS"]) {
+		const r = reconcile(hk, { ...mlh, shirtSize }, base);
+		assert.deepEqual([r.pull, r.push], [{}, {}]);
+	}
+});
+test("an unmappable MLH value stays until the hacker edits that field", () => {
+	const xs = { ...mlh, shirtSize: "XS" };
+	const start = initialSnapshot("form", hk, xs);
+	assert.deepEqual(reconcile(hk, xs, start).push, {});
+	assert.deepEqual(reconcile({ ...hk, shirtSize: "L" }, xs, start).push, {
+		shirtSize: "L",
+	});
+});
+test("registering pushes only edited and blank fields", () => {
+	const m = { ...mlh, pronouns: null };
+	const h = { ...hk, firstName: "Edited" };
+	assert.deepEqual(reconcile(h, m, initialSnapshot("form", h, m)).push, {
+		firstName: "Edited",
+		pronouns: h.pronouns,
+	});
+});
+test("connecting later fills blanks and leaves differences alone", () => {
+	const m = { ...mlh, firstName: "Different", pronouns: null };
+	const r = reconcile(hk, m, initialSnapshot("existing", hk, m));
+	assert.deepEqual(r.pull, {});
+	assert.deepEqual(r.push, { pronouns: hk.pronouns });
+});
+test("school and major are pulled only when MLH changes, and never pushed", () => {
+	const mine = { ...hk, major: "Accounting" };
+	assert.deepEqual(reconcile(mine, mlh, base).push, {});
+	assert.deepEqual(reconcile(mine, mlh, base).pull, {});
+	assert.deepEqual(
+		reconcile(hk, { ...mlh, university: "Auburn University" }, base).pull,
+		{ university: "Auburn University" },
+	);
+});
+test("the local university is never pulled", () => {
+	assert.deepEqual(
+		reconcile(hk, { ...mlh, university: schoolOptions[0] }, base).pull,
+		{},
+	);
+});
+test("automatic attempts never re-register canceled or rejected people", () => {
+	assert.equal(decideRegistration(null, false), "register");
+	assert.equal(decideRegistration({ status: "invited" }, false), "register");
+	assert.equal(decideRegistration({ status: "canceled" }, false), "keep");
+	assert.equal(decideRegistration({ status: "canceled" }, true), "register");
+	assert.equal(decideRegistration({ status: "rejected" }, true), "keep");
+	assert.equal(decideRegistration({ status: "registered" }, true), "keep");
+});
+test("status changes act once", () => {
+	const none = { clearRsvp: false, setCheckin: false, clearCheckin: false };
+	assert.deepEqual(statusEffects("registered", "canceled", false), {
+		...none,
+		clearRsvp: true,
+	});
+	assert.deepEqual(statusEffects("canceled", "canceled", false), none);
+	assert.deepEqual(statusEffects("registered", "checked_in", false), {
+		...none,
+		setCheckin: true,
+	});
+	assert.deepEqual(statusEffects("checked_in", "registered", true), {
+		...none,
+		clearCheckin: true,
+	});
+	// A scan that hasn't reached MLH yet is not an undo.
+	assert.deepEqual(statusEffects("registered", "registered", true), none);
+});
+test("a read that began before the last write is stale", () => {
+	assert.equal(isStale(new Date(2000), new Date(1000)), true);
+	assert.equal(isStale(new Date(1000), new Date(1000)), false);
+	assert.equal(isStale(null, new Date(1000)), false);
+});
+test("pending work is read from the row", () => {
+	const link = (participationStatus: string | null) => ({
+		participationID: participationStatus && "p1",
+		participationStatus,
+	});
+	assert.equal(needsRegistration(link(null)), true);
+	assert.equal(needsRegistration(link("invited")), true);
+	assert.equal(needsRegistration(link("canceled")), false);
+	assert.equal(needsCheckIn(link("registered"), true), true);
+	for (const s of ["checked_in", "canceled", "rejected"])
+		assert.equal(needsCheckIn(link(s), true), false);
+	assert.equal(isMismatch(link("canceled"), true), true);
+	assert.equal(isMismatch(link("registered"), true), false);
 });
