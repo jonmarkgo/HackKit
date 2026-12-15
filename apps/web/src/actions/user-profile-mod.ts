@@ -9,7 +9,6 @@ import { del } from "@/lib/utils/server/file-upload";
 import { decodeBase64AsFile } from "@/lib/utils/shared/files";
 import { revalidatePath } from "next/cache";
 import { UNIQUE_KEY_CONSTRAINT_VIOLATION_CODE } from "@/lib/constants";
-import c from "config";
 import { DatabaseError } from "db/types";
 import {
 	registrationSettingsFormValidator,
@@ -48,6 +47,10 @@ export const modifyRegistrationData = authenticatedAction
 			},
 			ctx: { userId },
 		}) => {
+			const before = await db.query.userHackerData.findFirst({
+				columns: { resume: true },
+				where: eq(userHackerData.clerkID, userId),
+			});
 			await Promise.all([
 				// attempts to update both tables with Promise.all
 				db
@@ -90,6 +93,8 @@ export const modifyRegistrationData = authenticatedAction
 					success: false,
 				};
 			});
+			// Keeps the file if it's still the saved resume.
+			if (before && uploadedFile !== undefined) await del(before.resume);
 			return {
 				success: true,
 				newAge: age,
@@ -116,17 +121,6 @@ export const modifyRegistrationData = authenticatedAction
 			};
 		},
 	);
-
-export const deleteResume = authenticatedAction
-	.schema(
-		z.object({
-			oldFileLink: z.string(),
-		}),
-	)
-	.action(async ({ parsedInput: { oldFileLink } }) => {
-		if (oldFileLink === c.noResumeProvidedURL) return null;
-		await del(oldFileLink);
-	});
 
 export const modifyProfileData = authenticatedAction
 	.schema(profileSettingsSchema)
