@@ -62,7 +62,14 @@ export function ConnectMlhButton({
 	);
 }
 
-export function ConnectMlhCard({ redirectPath }: { redirectPath: string }) {
+export function ConnectMlhCard({
+	redirectPath,
+	registered = false,
+}: {
+	redirectPath: string;
+	/** Already registered with HackKit, but not on MLH. */
+	registered?: boolean;
+}) {
 	return (
 		<Card>
 			<CardHeader>
@@ -70,7 +77,9 @@ export function ConnectMlhCard({ redirectPath }: { redirectPath: string }) {
 			</CardHeader>
 			<CardContent className="space-y-3 text-sm">
 				<p className="font-medium">
-					You need an MLH account to register for {c.hackathonName}.
+					{registered
+						? "Connect MLH to finish registering with MLH."
+						: `You need an MLH account to register for ${c.hackathonName}.`}
 				</p>
 				<ul className="list-disc space-y-2 pl-5">
 					<li>

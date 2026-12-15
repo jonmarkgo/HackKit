@@ -18,6 +18,7 @@ import {
 } from "@/validators/settings";
 import { clerkClient, type User as ClerkUser } from "@clerk/nextjs/server";
 import { PAYLOAD_TOO_LARGE_CODE } from "@/lib/constants";
+import { syncUser } from "@/lib/mlh/service";
 
 export const modifyRegistrationData = authenticatedAction
 	.schema(registrationSettingsFormValidator)
@@ -81,15 +82,8 @@ export const modifyRegistrationData = authenticatedAction
 						resume: uploadedFile,
 					})
 					.where(eq(userHackerData.clerkID, userId)),
-			]).catch(async (err) => {
-				console.log(
-					`Error occured at modify registration data: ${err}`,
-				);
-				// If there's an error
-				return {
-					success: false,
-				};
-			});
+			]);
+			await syncUser(userId, { force: true });
 			return {
 				success: true,
 				newAge: age,
@@ -138,6 +132,7 @@ export const modifyProfileData = authenticatedAction
 				skills: parsedInput.skills.map((v) => v.toLowerCase()),
 			})
 			.where(eq(userCommonData.clerkID, userId));
+		await syncUser(userId, { force: true });
 		return {
 			success: true,
 		};
@@ -178,6 +173,7 @@ export const modifyAccountSettings = authenticatedAction
 				}
 				throw err;
 			}
+			await syncUser(userId, { force: true });
 			return {
 				success: true,
 				newFirstName: firstName,

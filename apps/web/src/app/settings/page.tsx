@@ -4,10 +4,12 @@ import { redirect } from "next/navigation";
 import ProfileSettings from "@/components/settings/ProfileSettings";
 import RegistrationSettings from "@/components/settings/RegistrationSettings";
 import { getUser } from "db/functions";
+import { syncUser } from "@/lib/mlh/service";
 
 export default async function Page() {
 	const { userId } = await auth();
 	if (!userId) return redirect("/sign-in");
+	await syncUser(userId); // so the forms open with current MLH values
 	const user = await getUser(userId);
 	if (!user) return redirect("/sign-in");
 	const { email, ...userData } = user;
