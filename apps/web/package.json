@@ -7,6 +7,7 @@
     "build": "pnpm with-env next build",
     "start": "pnpm with-env next start",
     "lint": "next lint",
+    "test": "node --test src/lib/mlh/mlh.test.ts",
     "with-env": "dotenv -e ../../.env --"
   },
   "dependencies": {
