@@ -1,7 +1,8 @@
 // Run with `pnpm --filter web test`. Needs Node 22.18 or later.
 import assert from "node:assert/strict";
-import { test } from "node:test";
+import { afterEach, test } from "node:test";
 import { schoolOptions } from "config/constants.ts";
+import { findParticipation, getMe, getRoster, MlhError } from "./api.ts";
 import {
 	buildMlhPatch,
 	buildPrefill,
@@ -258,4 +259,70 @@ test("pending work is read from the row", () => {
 		assert.equal(needsCheckIn(link(s), true), false);
 	assert.equal(isMismatch(link("canceled"), true), true);
 	assert.equal(isMismatch(link("registered"), true), false);
+});
+
+const realFetch = globalThis.fetch;
+afterEach(() => {
+	globalThis.fetch = realFetch;
+});
+const stubFetch = (reply: () => Response) => {
+	globalThis.fetch = async () => reply();
+};
+const auth = { baseUrl: "https://mlh.test", token: "secret" };
+
+test("failures are sorted by what can be done about them", async () => {
+	for (const [status, kind] of [
+		[401, "unauthorized"],
+		[429, "rate_limited"],
+		[403, "refused"],
+		[422, "refused"],
+		[503, "unavailable"],
+	] as const) {
+		stubFetch(
+			() => new Response(JSON.stringify({ message: "no" }), { status }),
+		);
+		await assert.rejects(
+			getMe(auth),
+			(e) => e instanceof MlhError && e.kind === kind,
+		);
+	}
+});
+test("HTML, network errors and timeouts count as unavailable", async () => {
+	for (const reply of [
+		() => new Response("<html>", { status: 200 }),
+		() => {
+			throw new TypeError("fetch failed");
+		},
+		() => {
+			throw new DOMException("timed out", "TimeoutError");
+		},
+	]) {
+		stubFetch(reply);
+		await assert.rejects(
+			getMe(auth),
+			(e) => e instanceof MlhError && e.kind === "unavailable",
+		);
+	}
+});
+test("the participation for this event is picked out", async () => {
+	stubFetch(() =>
+		Response.json([
+			{ id: "a", status: "registered", event: "other" },
+			{ id: "b", status: "canceled", event: "ev" },
+		]),
+	);
+	assert.equal((await findParticipation(auth, "u", "ev"))?.id, "b");
+	assert.equal(await findParticipation(auth, "u", "none"), null);
+});
+test("the roster is read to its last page", async () => {
+	const row = {
+		id: "p",
+		status: "registered",
+		first_name: null,
+		last_name: null,
+		email: null,
+	};
+	const pages = [Array(250).fill(row), [row]];
+	stubFetch(() => Response.json(pages.shift()));
+	assert.equal((await getRoster(auth, "ev")).length, 251);
 });
