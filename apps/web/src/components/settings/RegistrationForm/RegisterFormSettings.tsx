@@ -44,10 +44,7 @@ import { Textarea } from "@/components/shadcn/ui/textarea";
 import { FileRejection, useDropzone } from "react-dropzone";
 import { put } from "@/lib/utils/client/file-upload";
 import { useAction } from "next-safe-action/hooks";
-import {
-	deleteResume,
-	modifyRegistrationData,
-} from "@/actions/user-profile-mod";
+import { modifyRegistrationData } from "@/actions/user-profile-mod";
 import { toast } from "sonner";
 import Link from "next/link";
 import { Loader2 } from "lucide-react";
@@ -103,7 +100,6 @@ export default function RegisterFormSettings({
 		[originalData.resume],
 		oldResumeLink.current.split("/").pop()!,
 	);
-	let newResumeLink: string = originalData.resume;
 
 	// used to prevent infinite re-renders
 	useEffect(() => {
@@ -146,6 +142,8 @@ export default function RegisterFormSettings({
 			return;
 		}
 		setIsLoading(true);
+		// Left undefined when the resume didn't change, so the saved one stays.
+		let newResumeLink: string | undefined;
 		if (uploadedFile && !isOldFile) {
 			console.log("uploading file...");
 			const newBlob = await put(
@@ -157,14 +155,9 @@ export default function RegisterFormSettings({
 			);
 			console.log("file uploaded");
 			newResumeLink = newBlob;
-		} else {
-			newResumeLink =
-				uploadedFile == null
-					? c.noResumeProvidedURL
-					: originalData.resume;
+		} else if (uploadedFile == null) {
+			newResumeLink = c.noResumeProvidedURL;
 		}
-		oldResumeLink.current = newResumeLink;
-		const oldResume = originalData.resume;
 		if (hasDataChanged) {
 			console.log("running modify registration data...");
 			runModifyRegistrationData({
@@ -172,13 +165,14 @@ export default function RegisterFormSettings({
 				uploadedFile: newResumeLink,
 			});
 		}
-		runDeleteResume({ oldFileLink: oldResume });
 		setIsLoading(false);
 	}
 
 	const { execute: runModifyRegistrationData, status: loadingState } =
 		useAction(modifyRegistrationData, {
-			onSuccess: async () => {
+			onSuccess: async ({ input }) => {
+				if (input.uploadedFile)
+					oldResumeLink.current = input.uploadedFile;
 				toast.dismiss();
 				toast.success("Data updated successfully!", {
 					duration: 2000,
@@ -191,8 +185,6 @@ export default function RegisterFormSettings({
 				setIsOldFile(true);
 			},
 			onError: async () => {
-				if (newResumeLink !== c.noResumeProvidedURL)
-					runDeleteResume({ oldFileLink: newResumeLink }); // If error, delete the blob write (of the attempted new resume)
 				setIsLoading(false);
 				toast.dismiss();
 				toast.error(
@@ -200,7 +192,6 @@ export default function RegisterFormSettings({
 				);
 			},
 		});
-	const { execute: runDeleteResume } = useAction(deleteResume);
 
 	const onDrop = useCallback(
 		(acceptedFiles: File[], fileRejections: FileRejection[]) => {
