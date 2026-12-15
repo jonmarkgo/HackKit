@@ -7,6 +7,7 @@ import { scans, userCommonData } from "db/schema";
 import { eq, and } from "db/drizzle";
 import { userHasPermission } from "@/lib/utils/server/admin";
 import { PermissionType } from "@/lib/constants/permission";
+import { checkInOnMlh } from "@/lib/mlh/service";
 
 export const createScan = volunteerAction
 	.schema(
@@ -95,4 +96,5 @@ export const checkInUserToHackathon = volunteerAction
 			.update(userCommonData)
 			.set({ checkinTimestamp: sql`(current_timestamp)` })
 			.where(eq(userCommonData.clerkID, userID));
+		return { mlh: await checkInOnMlh(userID) };
 	});

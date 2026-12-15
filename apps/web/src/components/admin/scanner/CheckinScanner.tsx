@@ -27,13 +27,20 @@ interface CheckinScannerProps {
 	checkedIn: boolean | null;
 	scanUser: User | null;
 	hasRSVP: boolean | null;
+	mlhStatus: string | null;
 }
+
+const MLH_WARNINGS: Record<string, string> = {
+	canceled: "canceled on MLH",
+	rejected: "was rejected on MLH",
+};
 
 export default function CheckinScanner({
 	hasScanned,
 	checkedIn,
 	scanUser,
 	hasRSVP,
+	mlhStatus,
 }: CheckinScannerProps) {
 	console.log("scanner props is: ", hasScanned, checkedIn, scanUser, hasRSVP);
 
@@ -62,8 +69,13 @@ export default function CheckinScanner({
 	const { execute: runCheckInUserToHackathon } = useAction(
 		checkInUserToHackathon,
 		{
-			onSuccess: () => {
-				handleUseActionFeedback();
+			onSuccess: ({ data }) => {
+				handleUseActionFeedback(
+					false,
+					data?.mlh === "pending"
+						? "Checked in. MLH will sync later."
+						: "",
+				);
 			},
 			onError: ({ error, input }) => {
 				console.log("error is: ", error);
@@ -109,19 +121,25 @@ export default function CheckinScanner({
 		router.replace(path);
 	}
 
+	const warnings = [
+		mlhStatus && MLH_WARNINGS[mlhStatus],
+		!hasRSVP && "is not RSVP'd",
+	].filter(Boolean);
+	const hasWarning = warnings.length > 0;
+
 	const drawerTitle = checkedIn
 		? "User Already Checked In"
-		: !hasRSVP
+		: hasWarning
 			? "Warning!"
 			: "New Scan";
 	const drawerDescription = checkedIn
 		? "If this is a mistake, please talk to an admin"
-		: !hasRSVP
-			? `${scanUser?.firstName} ${scanUser?.lastName} Is not RSVP'd`
+		: hasWarning
+			? `${scanUser?.firstName} ${scanUser?.lastName} ${warnings.join(" and ")}`
 			: `New scan for ${scanUser?.firstName} ${scanUser?.lastName}`;
 	const drawerFooterButtonText = checkedIn
 		? "Close"
-		: !hasRSVP
+		: hasWarning
 			? "Check In Anyways"
 			: "Scan User In";
 
@@ -189,7 +207,7 @@ export default function CheckinScanner({
 							<DrawerHeader>
 								<DrawerTitle
 									className={clsx("mx-auto", {
-										"text-red-500": !hasRSVP || checkedIn,
+										"text-red-500": hasWarning || checkedIn,
 									})}
 								>
 									{drawerTitle}
@@ -199,7 +217,7 @@ export default function CheckinScanner({
 								{drawerDescription}
 							</DrawerDescription>
 							<DrawerFooter>
-								{!hasRSVP && !checkedIn && (
+								{hasWarning && !checkedIn && (
 									<div className="mx-auto">
 										Do you wish to proceed?
 									</div>

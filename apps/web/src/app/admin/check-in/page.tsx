@@ -4,6 +4,7 @@ import { userHasPermission } from "@/lib/utils/server/admin";
 import { PermissionType } from "@/lib/constants/permission";
 import { notFound } from "next/navigation";
 import { getCurrentUser } from "@/lib/utils/server/user";
+import { getMlhLink, mlhEnabled, syncUser } from "@/lib/mlh/service";
 
 export default async function Page({
 	searchParams,
@@ -23,10 +24,14 @@ export default async function Page({
 					checkedIn={null}
 					scanUser={null}
 					hasRSVP={null}
+					mlhStatus={null}
 				/>
 			</div>
 		);
 
+	// Catches someone who canceled on MLH since their last visit.
+	if (mlhEnabled())
+		await syncUser(searchParams.user, { force: true, profile: false });
 	const scanUser = await getUser(searchParams.user);
 	if (!scanUser) {
 		return (
@@ -36,10 +41,15 @@ export default async function Page({
 					checkedIn={null}
 					scanUser={null}
 					hasRSVP={null}
+					mlhStatus={null}
 				/>
 			</div>
 		);
 	}
+
+	const mlhLink = mlhEnabled()
+		? await getMlhLink(scanUser.clerkID)
+		: undefined;
 
 	return (
 		<div>
@@ -48,6 +58,7 @@ export default async function Page({
 				checkedIn={scanUser.checkinTimestamp != null}
 				scanUser={scanUser}
 				hasRSVP={scanUser.isRSVPed}
+				mlhStatus={mlhLink?.participationStatus ?? null}
 			/>
 		</div>
 	);
