@@ -82,18 +82,22 @@ import {
 	decodeBase64AsFile,
 } from "@/lib/utils/shared/files";
 import { useDebouncedCallback } from "use-debounce";
+import { mergeDraft, type Prefill } from "@/lib/mlh/mapping";
 
 export default function RegisterForm({
 	defaultEmail,
+	mlhPrefill,
 }: {
 	defaultEmail: string;
+	mlhPrefill?: Prefill;
 }) {
 	const { isLoaded: isAuthLoaded } = useAuth();
 	const [isLoading, setIsLoading] = useState(false);
 	const [uploadedFile, setUploadedFile] = useState<File | null>(null);
 	const router = useRouter();
 
-	const form = useForm<z.infer<typeof hackerRegistrationFormValidator>>({
+	type FormValues = z.infer<typeof hackerRegistrationFormValidator>;
+	const form = useForm<FormValues>({
 		resolver: zodResolver(hackerRegistrationFormValidator),
 		defaultValues: {
 			hackathonsAttended: 0,
@@ -125,8 +129,10 @@ export default function RegisterForm({
 			phoneNumber: "",
 			countryOfResidence: "",
 			softwareExperience: "" as SoftwareExperienceOptionsType,
-			email: defaultEmail,
 			skills: [],
+			// Every value is from the form's own option lists.
+			...(mlhPrefill as Partial<FormValues>),
+			email: defaultEmail || mlhPrefill?.email || "",
 		},
 	});
 
@@ -157,8 +163,7 @@ export default function RegisterForm({
 						...remainingData
 					} = res.data;
 					setSkills(res.data.skills as Tag[]);
-					form.reset({
-						...form.formState.defaultValues,
+					const draft = {
 						ethnicity: ethnicity as EthnicityOptionsType,
 						race: race as RaceOptionsType,
 						gender: gender as GenderOptionsType,
@@ -173,7 +178,13 @@ export default function RegisterForm({
 						dietRestrictions:
 							dietRestrictions as (typeof c.registration.dietaryRestrictionOptions)[number][],
 						...remainingData,
-					});
+					};
+					form.reset(
+						mergeDraft(
+							form.formState.defaultValues as FormValues,
+							draft as Partial<FormValues>,
+						),
+					);
 				} else {
 					console.log(
 						"Error schema parsing hacker registration data: ",
